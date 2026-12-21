@@ -355,6 +355,7 @@ xariwg/
 │   │   ├── wireguard.js       # управление wireguard.exe
 │   │   ├── diagnostics.js     # точная диагностика + коды ошибок
 │   │   ├── generator.js       # генератор конфигов (регионы, сплит-туннель)
+│   │   ├── warp.js            # автосоздание Cloudflare WARP-профиля (API Cloudflare)
 │   │   └── keys.js            # ключи X25519 (без внешних зависимостей)
 │   └── renderer/              # интерфейс
 │       ├── index.html         # разметка (подключения / генератор / настройки)

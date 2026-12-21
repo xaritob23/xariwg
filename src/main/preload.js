@@ -10,6 +10,7 @@ const ALLOWED = new Set([
   'profiles:import',
   'generator:regions',
   'generator:make',
+  'warp:generate',
   'keys:generate',
   'keys:extract',
   'diagnostics:run',
