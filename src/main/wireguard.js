@@ -128,6 +128,29 @@ async function tunnelStatus(wg, name) {
 }
 
 /**
+ * Ждёт реального WG-рукопожатия в созданном туннеле.
+ * Это честная проверка «подключилось или нет» (в отличие от TCP-зона).
+ */
+async function waitForHandshake(wgPath, name, timeoutMs, intervalMs) {
+  const started = Date.now();
+  const timeout = timeoutMs || 75000;
+  const interval = intervalMs || 5000;
+  for (;;) {
+    const st = await tunnelStatus(wgPath, name);
+    if (!st.ok) {
+      return { ok: false, reason: 'status', waitedMs: Date.now() - started, status: st };
+    }
+    if (st.handshake) {
+      return { ok: true, reason: 'ok', waitedMs: Date.now() - started, status: st };
+    }
+    if (Date.now() - started >= timeout) {
+      return { ok: false, reason: 'timeout', waitedMs: Date.now() - started, status: st };
+    }
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+}
+
+/**
  * Классификация ошибки установки туннеля в код диагностики XarWG.
  */
 function classifyInstallError(r) {
