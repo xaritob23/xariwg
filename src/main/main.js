@@ -10,6 +10,7 @@ const wireguard = require('./wireguard');
 const diagnostics = require('./diagnostics');
 const generator = require('./generator');
 const keys = require('./keys');
+const warp = require('./warp');
 
 const VERSION_FILE = path.join(__dirname, 'version.json');
 
@@ -195,6 +196,26 @@ function registerIpc() {
   });
 
   ipcMain.handle('generator:regions', () => generator.REGIONS);
+
+  ipcMain.handle('warp:generate', async () => {
+    store.logLine('warp: generate request');
+    try {
+      const r = await warp.generateWarpConfig();
+      if (r.ok) store.logLine('warp: profile created, endpoint ' + r.endpoint);
+      else store.logLine('warp: failed code=' + r.code + ' ' + (r.extra || '').slice(0, 200));
+      return r;
+    } catch (e) {
+      store.logLine('warp: exception ' + e.message);
+      return {
+        ok: false,
+        code: '00',
+        title: 'Не удалось создать WARP-профиль',
+        message: 'Не удалось создать WARP-профиль: внутренняя ошибка. Код ошибки: 00',
+        report: [],
+        extra: String(e.stack || e.message).slice(0, 400),
+      };
+    }
+  });
 
   ipcMain.handle('generator:make', (e, payload) => {
     const res = generator.makeConfig(payload || {});

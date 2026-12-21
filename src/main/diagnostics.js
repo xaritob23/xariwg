@@ -295,9 +295,15 @@ function checkConflict(tunnelName, currentTunnel) {
   return { ok: true, blocking: false, details: 'Других активных туннелей нет' };
 }
 
-function checkWintun() {
+function checkWintun(wgPath) {
   if (process.platform !== 'win32') {
     return { ok: true, blocking: false, details: 'Проверка доступна только в Windows (пропущено в dev)' };
+  }
+  // Если WireGuard найден в стандартной папке установки — Wintun входит в его состав
+  // (в новых версиях DLL может не лежать отдельным файлом), отдельного поиска не нужно.
+  const pf = process.env['PROGRAMFILES'] || 'C:\\Program Files';
+  if (wgPath && String(wgPath).toLowerCase().startsWith(pf.toLowerCase()) && fs.existsSync(String(wgPath))) {
+    return { ok: true, blocking: false, details: 'WireGuard установлен — Wintun входит в его состав' };
   }
   const sysRoot = process.env['SYSTEMROOT'] || 'C:\\Windows';
   const candidates = [
@@ -371,7 +377,7 @@ async function runAll({ conf, wgPath, tunnelName, currentTunnel }) {
   await push('Формат конфигурации', checkConfig(conf));
   await push('Ключи (X25519)', checkKeys(conf));
   await push('Другое активное подключение', checkConflict(tunnelName, currentTunnel));
-  await push('Виртуальный адаптер (Wintun)', checkWintun());
+  await push('Виртуальный адаптер (Wintun)', checkWintun(wgPath));
   await push('Доступность сервера', checkEndpointFromConf(conf));
   await push('Синхронизация времени', checkClock());
 

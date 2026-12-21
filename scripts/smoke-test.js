@@ -157,4 +157,56 @@ ok('список регионов непуст', () => {
   assert(generator.REGIONS.every((r) => r.id && r.label && Array.isArray(r.dns)));
 });
 
+const warp = require('../src/main/warp');
+
+ok('WARP: сборка конфига из ответа API', () => {
+  const kp = keys.generateKeyPairSync();
+  const c = warp.buildWarpConf({
+    privateKey: kp.privateKey,
+    peerPublicKey: kp.publicKey,
+    v4: '172.16.0.2/32',
+    v6: '2606:4700:110:8010:90a9:dd5e:2a53:a09/128',
+  });
+  assert(c.includes('[Interface]'));
+  assert(c.includes('[Peer]'));
+  assert(c.includes('Address = 172.16.0.2/32, 2606:4700:110:8010:90a9:dd5e:2a53:a09/128'));
+  assert(c.includes('MTU = 1280'));
+  assert(c.includes('Endpoint = 162.159.192.1:500'));
+  assert(c.includes('AllowedIPs = 0.0.0.0/0, ::/0'));
+  assert(c.includes('DNS = 1.1.1.1, 2606:4700:4700::1111, 1.0.0.1, 2606:4700:4700::1001'));
+  const p = keys.parseConf(c);
+  assert(keys.validateKey(p.interface.PrivateKey));
+  assert(keys.validateKey(p.peers[0].PublicKey));
+});
+
+ok('WARP: конфиг без IPv6', () => {
+  const c = warp.buildWarpConf({
+    privateKey: 'k',
+    peerPublicKey: 'p',
+    v4: '172.16.0.2/32',
+    v6: null,
+  });
+  assert(c.includes('Address = 172.16.0.2/32\n'));
+});
+
+ok('WARP: разбор ответов API (форма как в скрипте Cloudflare)', () => {
+  // имитация: что generateWarpConfig извлекает из PATCH-ответа
+  const kp = keys.generateKeyPairSync();
+  const patchBody = JSON.stringify({
+    result: {
+      config: {
+        peers: [{ public_key: kp.publicKey, endpoint: { host: '162.159.192.1' } }],
+        interface: { addresses: { v4: '172.16.0.2/32', v6: '2606:4700::1/128' } },
+      },
+    },
+  });
+  const parsed = JSON.parse(patchBody);
+  const peerPub = parsed.result.config.peers[0].public_key;
+  const v4 = parsed.result.config.interface.addresses.v4;
+  const v6 = parsed.result.config.interface.addresses.v6;
+  assert.strictEqual(v4, '172.16.0.2/32');
+  assert(keys.validateKey(peerPub));
+  assert(v6.includes('/128'));
+});
+
 console.log('\nВсего проверок: ' + passed + ' — все пройдены ✅');

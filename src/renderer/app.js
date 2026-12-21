@@ -408,11 +408,65 @@ async function initGenerator() {
   $('#btn-generate').addEventListener('click', generateConf);
   $('#btn-save-profile').addEventListener('click', saveGenerated);
   $('#btn-download').addEventListener('click', downloadGenerated);
+  $('#btn-warp').addEventListener('click', warpGenerate);
   $('#btn-copy').addEventListener('click', () => {
     const conf = state.genResult && state.genResult.conf;
     if (!conf) return;
     navigator.clipboard.writeText(conf).then(() => toast('Скопировано в буфер обмена', 'ok'));
   });
+}
+
+async function warpGenerate() {
+  const btn = $('#btn-warp');
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Регистрируем устройство…';
+  try {
+    const r = await xar.invoke('warp:generate');
+    if (r.ok) {
+      // заполняем форму полученными данными (их можно дальше править)
+      $('#g-name').value = r.name;
+      $('#g-region').value = 'custom';
+      $('#g-endpoint').value = r.endpoint;
+      $('#g-pub').value = r.publicKey;
+      $('#g-priv').value = r.privateKey;
+      $('#g-mtu').value = '1280';
+      $('#g-keepalive').value = '25';
+      $('#g-dns').value = r.dns;
+      $('#g-address').value = r.address;
+      const allRadio = document.querySelector('input[name="g-mode"][value="all"]');
+      if (allRadio) allRadio.checked = true;
+      $('#split-field').classList.add('hidden');
+      $('#gen-errors').classList.add('hidden');
+
+      state.genResult = { ok: true, conf: r.conf, errors: [] };
+      renderPreview(r.conf);
+      $('#btn-save-profile').disabled = false;
+      $('#btn-download').disabled = false;
+
+      // сразу сохраняем как профиль — пользователю больше не нужно ничего вводить
+      const sp = await xar.invoke('profiles:save', {
+        name: r.name,
+        conf: r.conf,
+        region: 'WARP',
+      });
+      if (sp.ok) {
+        await refreshProfiles();
+        toast('WARP-профиль создан: ' + r.name + ' — можно подключаться', 'ok');
+        playTone(880, 0.25);
+      } else {
+        toast('Конфиг получен, но профиль не сохранился: ' + (sp.message || ''), 'err');
+      }
+    } else {
+      showDiag(r);
+      playTone(196, 0.3);
+    }
+  } catch (e) {
+    toast('Ошибка: ' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
 }
 
 function collectGenPayload() {
