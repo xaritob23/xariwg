@@ -149,6 +149,26 @@ function isValidIpv4(s) {
   return s.split('.').every((p) => Number(p) <= 255);
 }
 
+/** Пространство IPv6-адресов (без префикса): полные и со сжатием «::». */
+function isValidIpv6(addr) {
+  if (typeof addr !== 'string' || !addr) return false;
+  if (addr === '::') return true;
+  if (!/^[0-9a-fA-F:]+$/.test(addr)) return false;
+  if (addr.includes(':::')) return false;
+  const halves = addr.split('::');
+  if (halves.length > 2) return false;
+  const groups = [];
+  for (const half of halves) {
+    if (half === '') continue;
+    for (const g of half.split(':')) {
+      if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return false;
+      groups.push(g);
+    }
+  }
+  if (halves.length === 2) return groups.length <= 7; // со сжатием — меньше 8 групп
+  return groups.length === 8;
+}
+
 module.exports = {
   generateKeyPair,
   generateKeyPairSync,
@@ -156,4 +176,5 @@ module.exports = {
   validateKey,
   parseConf,
   isValidIpv4,
+  isValidIpv6,
 };

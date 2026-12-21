@@ -5,7 +5,7 @@
  * Чистая функция — без electron: удобна для тестов и переиспользования.
  */
 
-const { parseConf, validateKey, isValidIpv4 } = require('./keys');
+const { parseConf, validateKey, isValidIpv4, isValidIpv6 } = require('./keys');
 
 const REGIONS = [
   { id: 'nl-ams', label: 'Нидерланды — Амстердам', dns: ['1.1.1.1', '8.8.8.8'], example: 'vpn.amsterdam.example.net:51820' },
@@ -87,20 +87,36 @@ function makeConfig(payload) {
     .split(/[,\s]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+  const isDnsAddress = (d) =>
+    isValidIpv4(d) || isValidIpv6(d) || /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/.test(d);
   for (const d of dnsList) {
-    if (!isValidIpv4(d) && !d.includes('.')) {
-      errors.push({ field: 'dns', message: '«' + d + '» не похож на DNS-адрес' });
+    if (!isDnsAddress(d)) {
+      errors.push({ field: 'dns', message: '«' + d + '» не похож на DNS-адрес (допустимы IPv4, IPv6 или домен)' });
     }
   }
 
+  // Address: список через запятую, каждый элемент — IP/префикс (IPv4 или IPv6).
+  // Покрыт и обычный «10.66.66.2/32», и WARP-вид «172.16.0.2/32, 2606:4700:.../128».
   const address = String(p.address || '').trim() || '10.66.66.2/32';
-  const addrM = address.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\/(\d{1,2}))?$/);
-  if (!addrM) {
-    errors.push({ field: 'address', message: 'Внутренний адрес должен иметь вид 10.66.66.2/32' });
-  } else {
-    const prefix = Number(addrM[2] !== undefined ? addrM[2] : 32);
-    if (prefix < 8 || prefix > 32) errors.push({ field: 'address', message: 'Префикс должен быть от 8 до 32' });
-    if (!isValidIpv4(addrM[1])) errors.push({ field: 'address', message: 'Некорректный IP-адрес' });
+  const addrParts = address.split(',').map((s) => s.trim()).filter(Boolean);
+  const badAddrs = [];
+  for (const part of addrParts) {
+    const m4 = part.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\/(\d{1,2}))?$/);
+    if (m4) {
+      const prefix = Number(m4[2] !== undefined ? m4[2] : 32);
+      if (!isValidIpv4(m4[1]) || prefix < 8 || prefix > 32) badAddrs.push(part);
+      continue;
+    }
+    const m6 = part.match(/^([0-9a-fA-F:]+)\/(\d{1,3})$/);
+    if (m6 && isValidIpv6(m6[1]) && Number(m6[2]) >= 1 && Number(m6[2]) <= 128) continue;
+    badAddrs.push(part);
+  }
+  if (badAddrs.length) {
+    errors.push({
+      field: 'address',
+      message:
+        'Внутренний адрес: неверный формат «' + badAddrs.join(', ') + '». Каждый адрес — IP/префикс (IPv4 или IPv6) через запятую, например 10.66.66.2/32 или 2606:4700::1/128',
+    });
   }
 
   // AllowedIPs

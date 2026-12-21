@@ -157,6 +157,59 @@ ok('список регионов непуст', () => {
   assert(generator.REGIONS.every((r) => r.id && r.label && Array.isArray(r.dns)));
 });
 
+ok('isValidIpv6: валидные и невалидные адреса', () => {
+  const assert = require('assert');
+  assert(keys.isValidIpv6('2606:4700:4700::1111'));
+  assert(keys.isValidIpv6('2606:4700:4700::1001'));
+  assert(keys.isValidIpv6('2606:4700:110:8010:90a9:dd5e:2a53:a09'));
+  assert(keys.isValidIpv6('::1'));
+  assert(keys.isValidIpv6('::'));
+  assert(keys.isValidIpv6('1:2:3:4:5:6:7:8'));
+  assert(!keys.isValidIpv6('1.1.1.1'));
+  assert(!keys.isValidIpv6('gggg::'));
+  assert(!keys.isValidIpv6('1::2::3'));
+  assert(!keys.isValidIpv6('12345::'));
+  assert(!keys.isValidIpv6('1:2:3:4:5:6:7'));
+  assert(!keys.isValidIpv6(''));
+  assert(!keys.isValidIpv6(undefined));
+});
+
+ok('генератор принимает WARP-данные (IPv6 DNS + адрес v4,v6) — регрессия', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'WARP Cloudflare',
+    regionId: 'custom',
+    endpoint: '162.159.192.1:500',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    mtu: '1280',
+    keepalive: '25',
+    dns: '1.1.1.1, 2606:4700:4700::1111, 1.0.0.1, 2606:4700:4700::1001',
+    address: '172.16.0.2/32, 2606:4700:110:8010:90a9:dd5e:2a53:a09/128',
+  });
+  assert(res.ok, 'ошибки: ' + JSON.stringify(res.errors));
+  assert(res.conf.includes('Address = 172.16.0.2/32, 2606:4700:110:8010:90a9:dd5e:2a53:a09/128'));
+  assert(res.conf.includes('DNS = 1.1.1.1, 2606:4700:4700::1111, 1.0.0.1, 2606:4700:4700::1001'));
+});
+
+ok('генератор отклоняет мусор в address/dns', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'X',
+    endpoint: '1.2.3.4:51820',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    mtu: '1420',
+    keepalive: '25',
+    dns: '1.1.1.1, не-адрес',
+    address: '172.16.0.2/32, 2606:4700::99999/128',
+  });
+  assert(!res.ok);
+  const fields = res.errors.map((e) => e.field);
+  assert(fields.includes('dns'));
+  assert(fields.includes('address'));
+});
+
 const warp = require('../src/main/warp');
 
 ok('WARP: сборка конфига из ответа API', () => {
