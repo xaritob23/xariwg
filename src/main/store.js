@@ -2,20 +2,59 @@
 
 /**
  * Хранилище XarWG: профили, настройки, конфиги туннелей, логи.
- * Каталог: %APPDATA%\XarWG (Windows)
+ * Каталог: %APPDATA%\XarWG (Windows).
+ *
+ * Если app.getPath('appdata') недоступен (в окружении нет переменной APPDATA),
+ * используем цепочку запасных вариантов, чтобы приложение не падало:
+ *   app.getPath('appdata') → %APPDATA% → %USERPROFILE%\AppData\Roaming → %TEMP%
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 let baseDir = null;
+let usingTempDir = false;
 
 function init(app) {
-  baseDir = path.join(app.getPath('appdata'), 'XarWG');
-  fs.mkdirSync(baseDir, { recursive: true });
-  fs.mkdirSync(tunnelsDir(), { recursive: true });
-  fs.mkdirSync(path.join(baseDir, 'logs'), { recursive: true });
-  return baseDir;
+  const candidates = [];
+
+  try {
+    const p = app && app.getPath ? app.getPath('appdata') : null;
+    if (p) candidates.push({ dir: p, source: 'app.getPath(appdata)' });
+  } catch (e) {
+    console.warn('[XarWG] app.getPath(appdata) не удалось: ' + (e && e.message ? e.message : e));
+  }
+  if (process.env.APPDATA) candidates.push({ dir: process.env.APPDATA, source: '%APPDATA%' });
+  if (process.env.USERPROFILE) {
+    candidates.push({ dir: path.join(process.env.USERPROFILE, 'AppData', 'Roaming'), source: '%USERPROFILE%\\AppData\\Roaming' });
+  }
+  candidates.push({ dir: os.tmpdir(), source: 'временный каталог', temp: true });
+
+  for (const c of candidates) {
+    try {
+      const target = path.join(c.dir, 'XarWG');
+      if (!c.temp && !fs.existsSync(c.dir)) continue;
+      fs.mkdirSync(target, { recursive: true });
+      fs.mkdirSync(path.join(target, 'tunnels'), { recursive: true });
+      fs.mkdirSync(path.join(target, 'logs'), { recursive: true });
+      baseDir = target;
+      usingTempDir = !!c.temp;
+      if (c.temp) {
+        console.warn('[XarWG] ⚠ В окружении нет APPDATA — данные временно хранятся в: ' + target);
+      }
+      return baseDir;
+    } catch (e) {
+      console.warn('[XarWG] каталог ' + c.source + ' недоступен: ' + (e && e.message ? e.message : e));
+    }
+  }
+
+  throw new Error('Не удалось создать каталог данных XarWG (нет APPDATA и недоступны запасные каталоги)');
+}
+
+/** True, если данные лежат во временном каталоге (APPDATA отсутствует). */
+function isTempDir() {
+  return usingTempDir;
 }
 
 function base() {
@@ -123,6 +162,7 @@ function setSettings(patch) {
 
 module.exports = {
   init,
+  isTempDir,
   baseDir: () => base(),
   tunnelsDir,
   logLine,

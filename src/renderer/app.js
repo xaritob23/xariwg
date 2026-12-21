@@ -630,8 +630,12 @@ function bindSettings() {
 async function init() {
   state.appInfo = await xar.invoke('app:info');
   $('#ver').textContent = 'v' + state.appInfo.version;
-  $('#about-ver').textContent =
+  let about =
     'XarWG v' + state.appInfo.version + ' (' + state.appInfo.channelName + ') · Electron ' + state.appInfo.electron;
+  if (state.appInfo.userData) {
+    about += '<br><span style="font-family:var(--mono);font-size:11px;opacity:.75">данные: ' + esc(state.appInfo.userData) + (state.appInfo.dataInTemp ? ' ⚠ (временный каталог — нет APPDATA)' : '') + '</span>';
+  }
+  $('#about-ver').innerHTML = about;
 
   state.settings = await xar.invoke('settings:get');
   applySettings();
