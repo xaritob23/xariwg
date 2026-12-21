@@ -56,13 +56,17 @@ function createWindow() {
 
 async function doConnect(profile) {
   const wgPath = wireguard.findWireguard();
-  const name = generator.slug(profile.name);
-  const current = await wireguard.currentTunnel(wgPath);
+  const name = wireguard.xarTunnelName(profile.name);
+  const tunnels = await wireguard.listTunnels();
+  const current = tunnels.ok ? (tunnels.tunnels.find((t) => t.running) || { name: null }).name : null;
+  const legacyNames = store.getProfiles().map((p) => generator.slug(p.name));
   const report = await diagnostics.runAll({
     conf: profile.conf,
     wgPath,
     tunnelName: name,
     currentTunnel: current,
+    tunnels: tunnels.tunnels,
+    legacyNames,
   });
   store.logLine('connect attempt: ' + name + ' (current=' + (current || 'none') + ')');
 
@@ -72,6 +76,16 @@ async function doConnect(profile) {
     return diagnostics.makeFail(fatal.code, report, fatal.details);
   }
 
+  // На всякий случай убираем «вчерашний» туннель с тем же именем (оставшийся
+  // после неудачного подключения прошлой попытки).
+  await wireguard.uninstallTunnel(wgPath, name);
+
+  // IP сервера из конфига — для сопоставления строк рукопожатий в журнале
+  const peerNow = keys.parseConf(profile.conf).peers[0] || {};
+  const epHost = String(peerNow.Endpoint || '').split(':')[0] || '';
+  const endpointIP = /^\d{1,3}(\.\d{1,3}){3}$/.test(epHost) ? epHost : null;
+
+  const installStart = Date.now();
   const r = await wireguard.installTunnel(wgPath, name, profile.conf);
   if (!r.ok) {
     const code = wireguard.classifyInstallError(r);
@@ -80,18 +94,36 @@ async function doConnect(profile) {
     return diagnostics.makeFail(code, report, extra);
   }
 
-  // Туннель создан. Теперь ЧЕСТНАЯ проверка: ждём реальное WG-рукопожатие.
-  // (TCP-зонд в предпроверке мог только предупредить — WireGuard ходит по UDP.)
+  // Туннель создан. Теперь ЧЕСТНАЯ проверка: ждём реальное WG-рукопожатие
+  // по журналу WireGuard (/dumplog). TCP-зонд в предпроверке мог только
+  // предупредить — WireGuard ходит по UDP.
   try {
     if (win) win.webContents.send('app:progress', { step: 'handshake', name });
   } catch (e) { /* окно могло закрыться */ }
-  const hw = await wireguard.waitForHandshake(wgPath, name, 75000, 5000);
+  const hw = await wireguard.waitForHandshake(wgPath, name, 75000, 5000, installStart, endpointIP);
 
   if (!hw.ok) {
-    await wireguard.uninstallTunnel(wgPath, name);
+    // Автоотключение + проверка, что сервис реально убрался (иначе он
+    // будет мешать другим клиентам — AmneziaWG и т.п.).
+    let un = await wireguard.uninstallTunnel(wgPath, name);
+    if (!un.ok) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      un = await wireguard.uninstallTunnel(wgPath, name);
+    }
+    const still = await wireguard.listTunnels();
+    const leftover = still.ok && still.tunnels.some((t) => t.name.toLowerCase() === name.toLowerCase());
     const waitedSec = Math.round(hw.waitedMs / 1000);
-    store.logLine('handshake not established (' + hw.reason + ' after ' + hw.waitedMs + 'ms) — uninstalled ' + name);
+    store.logLine(
+      'handshake not established (' + hw.reason + ' after ' + hw.waitedMs + 'ms) — uninstall ok=' +
+        un.ok + (leftover ? ' LEFTOVER!' : '')
+    );
     const peer = keys.parseConf(profile.conf).peers[0] || {};
+    // последние строки журнала — самая полезная подсказка
+    const logTail = String((hw.status && hw.status.raw) || '')
+      .split(/\r?\n/)
+      .slice(-4)
+      .join(' ')
+      .slice(0, 400);
     const report2 = report.concat([
       {
         name: 'Рукопожатие WireGuard (UDP)',
@@ -103,11 +135,20 @@ async function doConnect(profile) {
           ' не отвечает по UDP: выключен, неверный endpoint/порт, или это порт официального клиента WARP (2408), недоступный обычному WireGuard. Либо UDP-трафик блокируется (код 15)',
       },
     ]);
+    const tail = logTail ? ' Последние записи журнала WireGuard: «' + logTail + '»' : '';
+    const noHandshakeLines = !/handshake/i.test(String((hw.status && hw.status.raw) || ''));
+    const noLinesNote = noHandshakeLines
+      ? ' В журнале WireGuard нет записей о рукопожатиях вообще (это необычно) — если туннель на самом деле работает, сообщите об этом.'
+      : '';
+    const warn = leftover
+      ? ' ВНИМАНИЕ: туннель «' + name + '» не удалось удалить автоматически — выполните «Очистка туннелей XarWG» в диагностике.'
+      : '';
     return diagnostics.makeFail(
       '03',
       report2,
       'Подключение тестировалось по-настоящему: туннель «' + name + '» был создан, XarWG ждал рукопожатие ' +
-        waitedSec + ' с, после чего туннель автоматически отключён. Если профиль работает в AmneziaWG с другими параметрами — сравните endpoint и порт.'
+        waitedSec + ' с, после чего туннель автоматически отключён. Если профиль работает в AmneziaWG с другими параметрами — сравните endpoint и порт.' +
+        warn + noLinesNote + tail
     );
   }
 
@@ -124,10 +165,10 @@ async function doConnect(profile) {
 
 async function doDisconnect(profile) {
   const wgPath = wireguard.findWireguard();
-  const name = generator.slug(profile.name);
+  const name = wireguard.xarTunnelName(profile.name);
   const r = await wireguard.uninstallTunnel(wgPath, name);
   store.logLine('disconnected: ' + name + ' ok=' + r.ok);
-  if (!r.ok && !/does not exist|не существует/i.test(String(r.stderr || ''))) {
+  if (!r.ok && !/does not exist|не существует|cannot find|не найден/i.test(String(r.stderr || ''))) {
     return { ok: false, message: 'Ошибка отключения: ' + String(r.stderr || r.error || 'неизвестно').slice(0, 300) };
   }
   return { ok: true, message: 'Подключение закрыто' };
@@ -275,9 +316,18 @@ function registerIpc() {
     const p = store.getProfile(payload && payload.profileId);
     if (!p) return { ok: false, code: '13', message: 'Файл конфигурации не найден или повреждён', report: [] };
     const wgPath = wireguard.findWireguard();
-    const name = generator.slug(p.name);
-    const current = await wireguard.currentTunnel(wgPath);
-    const report = await diagnostics.runAll({ conf: p.conf, wgPath, tunnelName: name, currentTunnel: current });
+    const name = wireguard.xarTunnelName(p.name);
+    const tunnels = await wireguard.listTunnels();
+    const current = tunnels.ok ? (tunnels.tunnels.find((t) => t.running) || { name: null }).name : null;
+    const legacyNames = store.getProfiles().map((x) => generator.slug(x.name));
+    const report = await diagnostics.runAll({
+      conf: p.conf,
+      wgPath,
+      tunnelName: name,
+      currentTunnel: current,
+      tunnels: tunnels.tunnels,
+      legacyNames,
+    });
     const fatal = report.find((c) => !c.ok && c.blocking);
     if (fatal) return diagnostics.makeFail(fatal.code, report, fatal.details);
     return {
@@ -315,9 +365,12 @@ function registerIpc() {
     const p = store.getProfile(payload && payload.profileId);
     if (!p) return { ok: false, connected: false };
     const wgPath = wireguard.findWireguard();
-    const name = generator.slug(p.name);
+    const name = wireguard.xarTunnelName(p.name);
     try {
-      return await wireguard.tunnelStatus(wgPath, name);
+      const peer = keys.parseConf(p.conf).peers[0] || {};
+      const epHost = String(peer.Endpoint || '').split(':')[0] || '';
+      const endpointIP = /^\d{1,3}(\.\d{1,3}){3}$/.test(epHost) ? epHost : null;
+      return await wireguard.tunnelStatus(wgPath, name, endpointIP);
     } catch (err) {
       return { ok: false, connected: false };
     }
@@ -325,11 +378,33 @@ function registerIpc() {
 
   ipcMain.handle('conn:current', async () => {
     try {
-      const tunnel = await wireguard.currentTunnel(wireguard.findWireguard());
+      const tunnel = await wireguard.currentTunnel();
       return { ok: true, tunnel };
     } catch (e) {
       return { ok: false, tunnel: null };
     }
+  });
+
+  ipcMain.handle('tunnels:list', async () => {
+    const r = await wireguard.listTunnels();
+    const legacy = store.getProfiles().map((x) => generator.slug(x.name).toLowerCase());
+    const stale = r.ok
+      ? r.tunnels.filter((t) => t.name.indexOf('XarWG-') !== 0 && legacy.indexOf(t.name.toLowerCase()) >= 0)
+      : [];
+    return { ok: r.ok, tunnels: r.tunnels, stale };
+  });
+
+  ipcMain.handle('tunnels:cleanup', async () => {
+    const wgPath = wireguard.findWireguard();
+    const legacyNames = store.getProfiles().map((x) => generator.slug(x.name));
+    const r = await wireguard.removeXarWGtunnels(wgPath, legacyNames);
+    if (r.ok) {
+      store.logLine('tunnels cleanup: removed [' + r.removed.join(', ') + ']' +
+        (r.failed.length ? ' failed [' + r.failed.map((f) => f.name).join(', ') + ']' : ''));
+    } else {
+      store.logLine('tunnels cleanup failed: ' + String(r.raw || '').slice(0, 300));
+    }
+    return r;
   });
 
   ipcMain.handle('settings:get', () => store.getSettings());

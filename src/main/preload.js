@@ -18,6 +18,8 @@ const ALLOWED = new Set([
   'conn:disconnect',
   'conn:status',
   'conn:current',
+  'tunnels:list',
+  'tunnels:cleanup',
   'settings:get',
   'settings:set',
   'conf:save',

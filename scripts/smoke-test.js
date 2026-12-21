@@ -244,6 +244,40 @@ ok('warp: withPrefix и сборка конфига с v6 без префикс�
   assert(c.includes('Address = 172.16.0.2/32, 2606:4700:110:8919:40f6:4156:a0c3:a7ce/128'));
 });
 
+ok('wireguard: имена туннелей с префиксом XarWG- (без конфликтов с AmneziaWG)', () => {
+  const wg = require('../src/main/wireguard');
+  const NAME_RE = /^[a-zA-Z0-9_=+.-]{1,32}$/;
+  assert.strictEqual(wg.xarTunnelName('WARPwTEST'), 'XarWG-warpwtest');
+  assert.strictEqual(wg.xarTunnelName('WARP Cloudflare'), 'XarWG-warp-cloudflare');
+  assert.strictEqual(wg.xarTunnelName('Тестовый профиль!!!'), 'XarWG-testovyy-profil');
+  const long = wg.xarTunnelName('A'.repeat(80));
+  assert(long.length <= 32, 'длина ' + long.length);
+  assert(NAME_RE.test(long), 'формат ' + long);
+  for (const n of ['WARPwTEST', 'Мой VPN 2', 'x'.repeat(64), '']) {
+    assert(NAME_RE.test(wg.xarTunnelName(n)), 'валидный формат для «' + n + '»');
+  }
+});
+
+ok('wireguard: разбор журнала /dumplog (строки рукопожатий)', () => {
+  const wg = require('../src/main/wireguard');
+  const dump = [
+    '2026-12-21 11:00:00.123456:  TUN [XarWG-warpwtest] Watching network interfaces',
+    '2026-12-21 11:00:01.654321:  TUN [XarWG-warpwtest] Startup complete',
+    '2026-12-21 11:00:02.000001:  TUN [XarWG-warpwtest] 162.159.192.1:500 - Received handshake response',
+    '2026-12-21 11:00:30.000000:  TUN [другой-туннель] 1.2.3.4:51820 - Received handshake response',
+    'мусорная строка без времени',
+  ].join('\n');
+  const lines = wg.parseLogLines(dump);
+  assert.strictEqual(lines.length, 4, 'разобрано 4 валидных строки');
+  // разница меток не зависит от часового пояса: 11:00:02.000001 - 11:00:00.123456 ≈ 1877 мс
+  const delta = lines[2].ts - lines[0].ts;
+  assert(delta > 1800 && delta < 1900, 'дельта ~1.88 с (получено ' + delta + ')');
+  // эмуляция того, что ищет waitForHandshake: строки handshake нашего туннеля
+  const pat = '\\[XarWG-warpwtest\\]|162\\.159\\.192\\.1';
+  const ours = lines.filter((l) => new RegExp(pat, 'i').test(l.text) && /handshake/i.test(l.text) && /received|occurred/i.test(l.text));
+  assert.strictEqual(ours.length, 1, 'ровно одно рукопожатие нашего туннеля');
+});
+
 ok('генератор отклоняет мусор в address/dns', () => {
   const kp = keys.generateKeyPairSync();
   const res = generator.makeConfig({

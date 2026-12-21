@@ -310,6 +310,7 @@ function showDiag(r) {
     '<div class="diag-actions">' +
       (!ok && r.code === '12' ? '<button class="btn" id="diag-admin">Запустить от администратора</button>' : '') +
       (!ok ? '<button class="btn ghost" id="diag-retry">Повторить проверку</button>' : '') +
+      '<button class="btn ghost" id="diag-cleanup">Очистка туннелей XarWG</button>' +
       '<button class="btn ghost" id="diag-close">Скрыть</button>' +
     '</div>';
 
@@ -327,6 +328,26 @@ function showDiag(r) {
     retry.addEventListener('click', async () => {
       const last = state.lastDiagProfile;
       if (last) await runDiagnostics(last);
+    });
+  }
+  const cleanup = $('#diag-cleanup', card);
+  if (cleanup) {
+    cleanup.addEventListener('click', async () => {
+      cleanup.disabled = true;
+      cleanup.textContent = 'Убираем…';
+      try {
+        const r2 = await xar.invoke('tunnels:cleanup');
+        if (r2 && r2.ok) {
+          const n = (r2.removed || []).length;
+          toast(n ? 'Убрано туннелей XarWG: ' + n : 'Туннелей XarWG для удаления не найдено', n ? 'ok' : 'info');
+          if (state.lastDiagProfile) runDiagnostics(state.lastDiagProfile);
+        } else {
+          toast('Не удалось получить список туннелей: ' + String((r2 && r2.raw) || 'неизвестно').slice(0, 200), 'fail');
+        }
+      } finally {
+        cleanup.disabled = false;
+        cleanup.textContent = 'Очистка туннелей XarWG';
+      }
     });
   }
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
