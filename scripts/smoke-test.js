@@ -189,6 +189,43 @@ ok('WARP: конфиг без IPv6', () => {
   assert(c.includes('Address = 172.16.0.2/32\n'));
 });
 
+ok('store: цепочка каталогов (appdata → APPDATA → tmp)', () => {
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+  const store = require('../src/main/store');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xarwg-test-'));
+
+  // A: app.getPath работает — берём его
+  const appdataA = path.join(tmp, 'appdata-A');
+  fs.mkdirSync(appdataA, { recursive: true });
+  let dir = store.init({ getPath: (n) => (n === 'appdata' ? appdataA : tmp) });
+  assert.strictEqual(dir, path.join(appdataA, 'XarWG'));
+  assert(fs.existsSync(path.join(dir, 'tunnels')));
+
+  // B: app.getPath падает, APPDATA задан — берём APPDATA
+  const appdataB = path.join(tmp, 'appdata-B');
+  fs.mkdirSync(appdataB, { recursive: true });
+  const oldAppdata = process.env.APPDATA;
+  const oldUserprofile = process.env.USERPROFILE;
+  process.env.APPDATA = appdataB;
+  delete process.env.USERPROFILE;
+  dir = store.init({ getPath: () => { throw new Error("Failed to get 'appdata' path"); } });
+  assert.strictEqual(dir, path.join(appdataB, 'XarWG'));
+
+  // C: и app.getPath, и APPDATA, и USERPROFILE нет — падаем во временный каталог
+  delete process.env.APPDATA;
+  dir = store.init({ getPath: () => { throw new Error("Failed to get 'appdata' path"); } });
+  assert(dir.startsWith(os.tmpdir()), 'ожидается временный каталог, получен: ' + dir);
+  assert(store.isTempDir(), 'isTempDir должен быть true');
+
+  if (oldAppdata === undefined) delete process.env.APPDATA;
+  else process.env.APPDATA = oldAppdata;
+  if (oldUserprofile === undefined) delete process.env.USERPROFILE;
+  else process.env.USERPROFILE = oldUserprofile;
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 ok('WARP: разбор ответов API (форма как в скрипте Cloudflare)', () => {
   // имитация: что generateWarpConfig извлекает из PATCH-ответа
   const kp = keys.generateKeyPairSync();

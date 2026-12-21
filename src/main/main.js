@@ -115,6 +115,7 @@ function registerIpc() {
       electron: process.versions.electron,
       node: process.versions.node,
       userData: store.baseDir(),
+      dataInTemp: store.isTempDir(),
       isPackaged: app.isPackaged,
     };
   });
@@ -357,8 +358,29 @@ function registerIpc() {
 
 /* ---------- жизненный цикл ---------- */
 
+// Страховка: любые необработанные ошибки логируем, а не роняем процесс молча
+process.on('unhandledRejection', (reason) => {
+  const msg = reason && reason.stack ? reason.stack : String(reason);
+  console.error('[XarWG] Unhandled rejection:', msg);
+  try { store.logLine('unhandled rejection: ' + String(reason && reason.message || reason)); } catch (e) { /* store ещё может не быть инициализирован */ }
+});
+process.on('uncaughtException', (err) => {
+  console.error('[XarWG] Uncaught exception:', err && err.stack ? err.stack : err);
+});
+
 app.whenReady().then(() => {
-  store.init(app);
+  try {
+    store.init(app);
+    store.logLine('app ready, data dir: ' + store.baseDir() + (store.isTempDir() ? ' (TEMP — нет APPDATA)' : ''));
+  } catch (e) {
+    dialog.showErrorBox(
+      'XarWG — ошибка запуска',
+      'Не удалось создать каталог данных приложения.\n\n' + (e && e.message ? e.message : String(e)) +
+        '\n\nПроверьте переменные окружения APPDATA и USERPROFILE.'
+    );
+    app.quit();
+    return;
+  }
   registerIpc();
   createWindow();
   app.on('activate', () => {
