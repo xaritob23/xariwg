@@ -1,0 +1,20 @@
+{
+  "name": "xarwg",
+  "productName": "XarWG",
+  "version": "0.1.0",
+  "description": "XarWG — современный WireGuard-клиент для Windows с точной диагностикой ошибок, встроенным генератором конфигов и раздельным туннелированием",
+  "main": "src/main/main.js",
+  "author": "xaritob23",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "start": "electron .",
+    "test": "node scripts/smoke-test.js",
+    "build": "electron-builder --win",
+    "build:portable": "electron-builder --win --dir",
+    "version": "node scripts/bump-version.js"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  }
+}

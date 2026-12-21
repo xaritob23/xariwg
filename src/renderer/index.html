@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' data:; connect-src 'none'" />
+  <title>XarWG</title>
+  <link rel="icon" href="../../build/icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="garland" aria-hidden="true"></canvas>
+
+  <div id="app">
+    <!-- ======= SIDEBAR ======= -->
+    <aside class="sidebar">
+      <div class="logo">
+        <img src="../../build/icon.png" alt="XarWG" />
+        <div class="logo-text">
+          <h1>XarWG</h1>
+          <span class="ver" id="ver">v—</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="connections">
+          <svg viewBox="0 0 24 24"><path d="M9 2v6.3L4.9 16.2A3 3 0 0 0 7.4 21h9.2a3 3 0 0 0 2.5-4.8L15 8.3V2"/><path d="M7 2h10M8 15h8"/></svg>
+          <span>Подключения</span>
+        </button>
+        <button class="nav-btn" data-view="generator">
+          <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span>Генератор</span>
+        </button>
+        <button class="nav-btn" data-view="settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+          <span>Настройки</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="conn-chip" id="conn-chip">
+          <span class="chip-dot"></span>
+          <span id="conn-chip-text">Не подключено</span>
+        </div>
+        <div class="foot-note">WireGuard-клиент с точной диагностикой</div>
+      </div>
+    </aside>
+
+    <!-- ======= MAIN ======= -->
+    <main class="main">
+      <!-- Подключения -->
+      <section id="view-connections" class="view">
+        <header class="view-head">
+          <div>
+            <h2>Подключения</h2>
+            <p class="sub">Профили WireGuard. Нажмите «Подключить» — при ошибке покажем точную причину и код.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" id="btn-import">Импорт .conf</button>
+            <button class="btn primary" id="btn-new-gen">
+              <span>Создать из генератора</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="conn-bar hidden" id="conn-bar"></div>
+        <div class="diag-card hidden" id="diag-card"></div>
+        <div class="profile-grid" id="profiles"></div>
+
+        <div class="empty hidden" id="empty-state">
+          <div class="empty-art">
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="46" class="ea-ring"/><path d="M42 62l12 12 24-26" class="ea-check"/></svg>
+          </div>
+          <h3>Пока нет профилей</h3>
+          <p>Создайте первый через генератор или импортируйте готовый .conf файл</p>
+          <div class="empty-actions">
+            <button class="btn primary" id="btn-empty-gen">Открыть генератор</button>
+            <button class="btn" id="btn-empty-import">Импорт .conf</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Генератор -->
+      <section id="view-generator" class="view hidden">
+        <header class="view-head">
+          <div>
+            <h2>Генератор конфигураций</h2>
+            <p class="sub">Выберите регион, вставьте ключи — XarWG соберёт готовый .conf</p>
+          </div>
+        </header>
+
+        <div class="gen-wrap">
+          <form class="gen-form" id="gen-form" autocomplete="off">
+            <div class="form-grid">
+              <label class="field">
+                <span>Название профиля *</span>
+                <input id="g-name" type="text" placeholder="Например: Амстердам — рабочий" />
+                <em class="field-err" data-err="name"></em>
+              </label>
+
+              <label class="field">
+                <span>Регион</span>
+                <select id="g-region"></select>
+                <em class="field-err" data-err="region"></em>
+              </label>
+
+              <label class="field">
+                <span>Адрес сервера (endpoint) *</span>
+                <input id="g-endpoint" type="text" placeholder="vpn.example.com:51820" />
+                <em class="field-err" data-err="endpoint"></em>
+              </label>
+
+              <label class="field">
+                <span>Публичный ключ сервера (PublicKey) *</span>
+                <input id="g-pub" type="text" spellcheck="false" placeholder="base64, 44 символа — выдаёт провайдер/админ" />
+                <em class="field-err" data-err="publicKey"></em>
+              </label>
+
+              <label class="field span-2">
+                <span>Ваш закрытый ключ (PrivateKey)</span>
+                <div class="key-row">
+                  <input id="g-priv" type="text" spellcheck="false" placeholder="Сгенерируйте или вставьте свой" />
+                  <button type="button" class="btn" id="btn-genkey">Сгенерировать</button>
+                  <button type="button" class="btn ghost" id="btn-import-key">Из .conf</button>
+                </div>
+                <em class="field-err" data-err="privateKey"></em>
+              </label>
+            </div>
+
+            <!-- Туннелирование -->
+            <div class="gen-block">
+              <div class="gen-block-title">Туннелирование</div>
+              <div class="mode-row">
+                <label class="mode-opt">
+                  <input type="radio" name="g-mode" value="all" checked />
+                  <span class="mode-box"><b>Весь трафик</b><small>0.0.0.0/0, ::/0 — весь интернет через VPN</small></span>
+                </label>
+                <label class="mode-opt">
+                  <input type="radio" name="g-mode" value="split" />
+                  <span class="mode-box"><b>Раздельное туннелирование</b><small>только выбранные IP / сети / домены</small></span>
+                </label>
+              </div>
+              <div class="field hidden" id="split-field">
+                <span>Через туннель ходить (по одному на строку):</span>
+                <textarea id="g-allowed" rows="5" spellcheck="false"
+                  placeholder="10.0.0.0/8        — локальная сеть&#10;85.196.0.0/12     — IP-диапазон сервиса&#10;172.217.0.0/16    — диапазон YouTube&#10;88.235.24.194       — IP Telegram&#10;steamcommunity.com  — домен"></textarea>
+                <div class="quick-add">
+                  <span>Быстро:</span>
+                  <button type="button" class="chip-btn" data-add="10.0.0.0/8">Локальная сеть</button>
+                  <button type="button" class="chip-btn" data-add="172.217.0.0/16, 104.244.42.192/26">YouTube</button>
+                  <button type="button" class="chip-btn" data-add="88.235.24.194, 88.235.24.195, 149.154.160.0/20">Telegram</button>
+                  <button type="button" class="chip-btn" data-add="103.10.221.0/22">Steam</button>
+                  <button type="button" class="chip-btn" data-add="8.8.8.8, 1.1.1.1, 9.9.9.9">DNS-серверы</button>
+                </div>
+                <em class="field-err" data-err="allowedIps"></em>
+                <p class="hint">Домашний интернет при этом останется «прямой» — только списанное пойдёт через туннель.</p>
+              </div>
+            </div>
+
+            <div class="form-grid two">
+              <label class="field">
+                <span>MTU</span>
+                <input id="g-mtu" type="number" min="1280" max="1420" value="1420" />
+                <em class="field-err" data-err="mtu"></em>
+              </label>
+              <label class="field">
+                <span>PersistentKeepalive, сек (0 — выкл)</span>
+                <input id="g-keepalive" type="number" min="0" max="600" value="25" />
+                <em class="field-err" data-err="keepalive"></em>
+              </label>
+            </div>
+
+            <details class="adv">
+              <summary>Дополнительные настройки</summary>
+              <div class="form-grid">
+                <label class="field">
+                  <span>DNS (через запятую)</span>
+                  <input id="g-dns" type="text" spellcheck="false" placeholder="1.1.1.1, 8.8.8.8" />
+                </label>
+                <label class="field">
+                  <span>Внутренний адрес (Address)</span>
+                  <input id="g-address" type="text" value="10.66.66.2/32" spellcheck="false" />
+                  <em class="field-err" data-err="address"></em>
+                </label>
+                <label class="field">
+                  <span>PostUp (команда после запуска)</span>
+                  <input id="g-postup" type="text" placeholder="необязательно" spellcheck="false" />
+                </label>
+                <label class="field">
+                  <span>PostDown (команда после остановки)</span>
+                  <input id="g-postdown" type="text" placeholder="необязательно" spellcheck="false" />
+                </label>
+                <label class="field">
+                  <span>FirewallMark</span>
+                  <input id="g-fwmark" type="text" placeholder="например, 0x82c" spellcheck="false" />
+                </label>
+                <label class="field">
+                  <span>Table</span>
+                  <input id="g-table" type="text" placeholder="например, 1" spellcheck="false" />
+                </label>
+              </div>
+              <div class="adv-toggles">
+                <label class="toggle-row">
+                  <input type="checkbox" id="g-noinstall" />
+                  <span class="switch"></span>
+                  <span class="toggle-label">NoInstall — не менять маршруты/реестр автоматически</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="g-replace" checked />
+                  <span class="switch"></span>
+                  <span class="toggle-label">ReplaceDefaultRoute — подменять маршруты по умолчанию</span>
+                </label>
+              </div>
+            </details>
+
+            <div class="gen-actions">
+              <button type="button" class="btn primary" id="btn-generate">Сгенерировать</button>
+              <button type="button" class="btn" id="btn-save-profile" disabled>Сохранить как профиль</button>
+              <button type="button" class="btn ghost" id="btn-download" disabled>Скачать .conf</button>
+            </div>
+            <div class="gen-errors hidden" id="gen-errors"></div>
+          </form>
+
+          <div class="gen-preview">
+            <div class="preview-head">
+              <span>Предпросмотр конфига</span>
+              <button type="button" class="mini-btn" id="btn-copy">Копировать</button>
+            </div>
+            <pre id="conf-preview"># Заполните форму и нажмите «Сгенерировать»</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Настройки -->
+      <section id="view-settings" class="view hidden">
+        <header class="view-head">
+          <div>
+            <h2>Настройки</h2>
+            <p class="sub">Внешний вид и служебное</p>
+          </div>
+        </header>
+
+        <div class="settings-wrap">
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-text">
+                <b>Новогодняя гирлянда</b>
+                <span>Мигающие огоньки по верхнему краю окна</span>
+              </div>
+              <label class="toggle-row">
+                <input type="checkbox" id="set-garland" />
+                <span class="switch"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div class="setting-text">
+                <b>Звук при подключении</b>
+                <span>Короткий сигнал при успешном подключении/отключении</span>
+              </div>
+              <label class="toggle-row">
+                <input type="checkbox" id="set-sound" />
+                <span class="switch"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-text">
+                <b>Акцентный цвет</b>
+                <span>Цвет кнопок и подсветки интерфейса</span>
+              </div>
+              <div class="swatches" id="swatches">
+                <button class="swatch indigo" data-accent="indigo" title="Индиго"></button>
+                <button class="swatch emerald" data-accent="emerald" title="Изумруд"></button>
+                <button class="swatch berry" data-accent="berry" title="Клубника"></button>
+                <button class="swatch amber" data-accent="amber" title="Янтарь"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-text">
+                <b>Запустить от имени администратора</b>
+                <span>WireGuard требует прав администратора для создания виртуального адаптера</span>
+              </div>
+              <button class="btn" id="btn-admin">Запустить</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-text">
+                <b>О программе</b>
+                <span id="about-ver">XarWG</span>
+              </div>
+              <div class="about-links">
+                <a href="#" id="link-docs">Документация</a>
+                <a href="#" id="link-wg">WireGuard</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <input type="file" id="file-import-key" accept=".conf,.wg,.txt" hidden />
+
+  <script src="garland.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

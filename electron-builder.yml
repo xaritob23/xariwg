@@ -1,0 +1,33 @@
+appId: org.xarwg.app
+productName: XarWG
+copyright: Copyright © 2026 xaritob23
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - src/**/*
+  - build/icon.png
+  - package.json
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+  artifactName: XarWG-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: XarWG
+  runAfterFinish: true
+  differentialPackage: false
+  installerIcon: build/icon.png
+  uninstallerIcon: build/icon.png

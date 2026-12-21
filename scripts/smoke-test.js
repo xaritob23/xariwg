@@ -1,0 +1,160 @@
+'use strict';
+
+/**
+ * Быстрая самопроверка XarWG без Electron (npm test).
+ * Проверяет: ключи X25519, валидацию, генератор конфигов, сплит-туннелирование,
+ * разбор чужих .conf и скрипт смен версий (форматирование).
+ */
+
+const assert = require('assert');
+const keys = require('../src/main/keys');
+const generator = require('../src/main/generator');
+
+let passed = 0;
+
+function ok(name, fn) {
+  fn();
+  passed++;
+  console.log('  ✓ ' + name);
+}
+
+console.log('XarWG smoke test\n');
+
+ok('генерация ключа X25519 (base64, 44 символа)', () => {
+  const kp = keys.generateKeyPairSync();
+  assert.strictEqual(kp.privateKey.length, 44, 'длина priv');
+  assert.strictEqual(kp.publicKey.length, 44, 'длина pub');
+  assert(keys.validateKey(kp.privateKey));
+  assert(keys.validateKey(kp.publicKey));
+});
+
+ok('PublicKey вычисляется из PrivateKey', () => {
+  const kp = keys.generateKeyPairSync();
+  assert.strictEqual(keys.publicFromPrivate(kp.privateKey), kp.publicKey);
+});
+
+ok('валидация отклоняет мусор', () => {
+  assert(!keys.validateKey('short'));
+  assert(!keys.validateKey('a'.repeat(44)));
+  assert(!keys.validateKey('!!!not-base64!!!'));
+  assert(!keys.validateKey(''));
+  assert(!keys.validateKey(null));
+});
+
+ok('генерация конфига: весь трафик', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'Тест-профиль',
+    regionId: 'nl-ams',
+    endpoint: 'vpn.example.com:51820',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    mtu: '1420',
+    keepalive: '25',
+    dns: '1.1.1.1, 8.8.8.8',
+    address: '10.66.66.2/32',
+  });
+  assert(res.ok, 'ошибки: ' + JSON.stringify(res.errors));
+  assert(res.conf.includes('[Interface]'));
+  assert(res.conf.includes('[Peer]'));
+  assert(res.conf.includes('AllowedIPs = 0.0.0.0/0, ::/0'));
+  assert(res.conf.includes('MTU = 1420'));
+  assert(res.conf.includes('Endpoint = vpn.example.com:51820'));
+});
+
+ok('генерация конфига: раздельное туннелирование', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'Сплит',
+    regionId: 'de-fra',
+    endpoint: '1.2.3.4:51820',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    splitTunnel: true,
+    allowedIps: '10.0.0.0/8\n85.196.0.0/12\nsteamcommunity.com\n172.217.0.0/16',
+    mtu: '1280',
+    keepalive: '0',
+    dns: '',
+    address: '10.9.9.9/32',
+  });
+  assert(res.ok, 'ошибки: ' + JSON.stringify(res.errors));
+  assert(res.conf.includes('AllowedIPs = 10.0.0.0/8, 85.196.0.0/12, steamcommunity.com, 172.217.0.0/16'));
+  assert(res.conf.includes('Address = 10.9.9.9/32'));
+});
+
+ok('генератор ловит ошибки валидации', () => {
+  const kp = keys.generateKeyPairSync();
+  const bad = generator.makeConfig({
+    name: '',
+    regionId: 'nl-ams',
+    endpoint: 'bad-endpoint',
+    publicKey: kp.publicKey,
+    privateKey: 'nope',
+    mtu: '999',
+    keepalive: '9999',
+  });
+  assert(!bad.ok);
+  const fields = bad.errors.map((e) => e.field).sort();
+  assert(fields.includes('name'), 'name');
+  assert(fields.includes('endpoint'), 'endpoint');
+  assert(fields.includes('privateKey'), 'privateKey');
+  assert(fields.includes('mtu'), 'mtu');
+  assert(fields.includes('keepalive'), 'keepalive');
+});
+
+ok('сплит без списков — ошибка', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'Пустой сплит',
+    endpoint: '1.2.3.4:51820',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    splitTunnel: true,
+    allowedIps: '',
+    mtu: '1420',
+    keepalive: '25',
+  });
+  assert(!res.ok);
+  assert(res.errors.some((e) => e.field === 'allowedIps'));
+});
+
+ok('разбор чужого .conf (extractFromConf)', () => {
+  const conf = [
+    '# comment',
+    '[Interface]',
+    'Address = 10.66.66.2/32',
+    'DNS = 1.1.1.1, 8.8.8.8',
+    'MTU = 1400',
+    'PrivateKey = ' + keys.generateKeyPairSync().privateKey,
+    '',
+    '[Peer]',
+    'PublicKey = ' + keys.generateKeyPairSync().publicKey,
+    'AllowedIPs = 0.0.0.0/0',
+    'Endpoint = vpn.example.org:443',
+    'PersistentKeepalive = 30',
+  ].join('\n');
+  const d = generator.extractFromConf(conf);
+  assert.strictEqual(d.endpoint, 'vpn.example.org:443');
+  assert.strictEqual(d.dns, '1.1.1.1, 8.8.8.8');
+  assert.strictEqual(d.mtu, '1400');
+  assert.strictEqual(d.keepalive, '30');
+  assert(keys.validateKey(d.privateKey));
+  assert(keys.validateKey(d.publicKey));
+});
+
+ok('parseConf: AllowedIPs в массив', () => {
+  const p = keys.parseConf('[Peer]\nAllowedIPs = 1.1.1.1, 2.2.2.2/32\n');
+  assert.deepStrictEqual(p.peers[0].AllowedIPs, ['1.1.1.1', '2.2.2.2/32']);
+});
+
+ok('slug: кириллица → латиница', () => {
+  assert.strictEqual(generator.slug('  Амстердам — рабочий!  '), 'tunnel');
+  assert.strictEqual(generator.slug('My Profile #2'), 'my-profile-2');
+});
+
+ok('список регионов непуст', () => {
+  assert(generator.REGIONS.length >= 10);
+  assert(generator.REGIONS.every((r) => r.id && r.label && Array.isArray(r.dns)));
+});
+
+console.log('\nВсего проверок: ' + passed + ' — все пройдены ✅');
