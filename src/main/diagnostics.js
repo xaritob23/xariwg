@@ -373,7 +373,31 @@ async function checkClock() {
 
 /* ---------- запуск полного отчёта ---------- */
 
-async function runAll({ conf, wgPath, tunnelName, currentTunnel }) {
+/**
+ * Зависшие туннели старых сборок XarWG: ставились без префикса «XarWG-»
+ * (имя = slug профиля) и могут конфликтовать с туннелями AmneziaWG и других
+ * клиентов (имена сервисов Windows регистронезависимы).
+ */
+function checkStaleTunnels(tunnels, legacyNames, tunnelName) {
+  const legacy = new Set((legacyNames || []).map((n) => String(n).toLowerCase()));
+  const own = String(tunnelName || '').toLowerCase();
+  const stale = (tunnels || []).filter(
+    (t) => t.name.indexOf('XarWG-') !== 0 && legacy.has(String(t.name).toLowerCase()) && t.name.toLowerCase() !== own
+  );
+  if (!stale.length) {
+    return { ok: true, blocking: false, details: 'Зависших туннелей старых сборок нет' };
+  }
+  return {
+    ok: false,
+    blocking: false,
+    code: '07',
+    details:
+      'Найдены туннели старых сборок XarWG: ' + stale.map((t) => t.name).join(', ') +
+      '. Они могут мешать подключению других программ (AmneziaWG: «The object already exists»). Нажмите «Очистка туннелей XarWG»',
+  };
+}
+
+async function runAll({ conf, wgPath, tunnelName, currentTunnel, tunnels, legacyNames }) {
   const results = [];
   const push = async (name, r) => {
     const value = r && typeof r.then === 'function' ? await r : r;
@@ -387,6 +411,7 @@ async function runAll({ conf, wgPath, tunnelName, currentTunnel }) {
   await push('Формат конфигурации', checkConfig(conf));
   await push('Ключи (X25519)', checkKeys(conf));
   await push('Другое активное подключение', checkConflict(tunnelName, currentTunnel));
+  await push('Зависшие туннели (старые сборки)', checkStaleTunnels(tunnels, legacyNames, tunnelName));
   await push('Виртуальный адаптер (Wintun)', checkWintun(wgPath));
   await push('Доступность сервера', checkEndpointFromConf(conf));
   await push('Синхронизация времени', checkClock());
