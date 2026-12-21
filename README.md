@@ -26,10 +26,11 @@
 
 👉 **[docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md)**
 
-Коротко:
+Коротко (проект лучше держать в коротком пути без кириллицы, например `C:\xariwg`):
 
 ```bat
 npm install
+npm run doctor   # проверка, что Electron установился (если нет — подскажет как починить)
 npm start        # запуск в режиме разработки
 npm run build    # установщик в dist/
 ```
