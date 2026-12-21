@@ -153,7 +153,14 @@ async function toggleProfile(p, btn) {
       return;
     }
     btn.textContent = 'Проверка…';
+    let offProgress = null;
+    if (xar.onProgress) {
+      offProgress = xar.onProgress((data) => {
+        if (data && data.step === 'handshake') btn.textContent = 'Ожидание рукопожатия…';
+      });
+    }
     const r = await xar.invoke('conn:connect', { profileId: p.id });
+    if (offProgress) offProgress();
     if (r.ok) {
       state.connectedId = p.id;
       state.connectedName = p.name;

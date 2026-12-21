@@ -80,7 +80,38 @@ async function doConnect(profile) {
     return diagnostics.makeFail(code, report, extra);
   }
 
-  store.logLine('connected: ' + name);
+  // Туннель создан. Теперь ЧЕСТНАЯ проверка: ждём реальное WG-рукопожатие.
+  // (TCP-зонд в предпроверке мог только предупредить — WireGuard ходит по UDP.)
+  try {
+    if (win) win.webContents.send('app:progress', { step: 'handshake', name });
+  } catch (e) { /* окно могло закрыться */ }
+  const hw = await wireguard.waitForHandshake(wgPath, name, 75000, 5000);
+
+  if (!hw.ok) {
+    await wireguard.uninstallTunnel(wgPath, name);
+    const waitedSec = Math.round(hw.waitedMs / 1000);
+    store.logLine('handshake not established (' + hw.reason + ' after ' + hw.waitedMs + 'ms) — uninstalled ' + name);
+    const peer = keys.parseConf(profile.conf).peers[0] || {};
+    const report2 = report.concat([
+      {
+        name: 'Рукопожатие WireGuard (UDP)',
+        ok: false,
+        blocking: true,
+        code: '03',
+        details:
+          'Туннель создан, но за ' + waitedSec + ' с рукопожатие не состоялось. Сервер ' + (peer.Endpoint || 'неизвестен') +
+          ' не отвечает по UDP: выключен, неверный endpoint/порт, или это порт официального клиента WARP (2408), недоступный обычному WireGuard. Либо UDP-трафик блокируется (код 15)',
+      },
+    ]);
+    return diagnostics.makeFail(
+      '03',
+      report2,
+      'Подключение тестировалось по-настоящему: туннель «' + name + '» был создан, XarWG ждал рукопожатие ' +
+        waitedSec + ' с, после чего туннель автоматически отключён. Если профиль работает в AmneziaWG с другими параметрами — сравните endpoint и порт.'
+    );
+  }
+
+  store.logLine('connected: ' + name + ' (handshake after ' + Math.round(hw.waitedMs / 1000) + 's)');
   return {
     ok: true,
     code: null,
