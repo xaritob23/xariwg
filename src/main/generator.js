@@ -95,29 +95,45 @@ function makeConfig(payload) {
     }
   }
 
-  // Address: список через запятую, каждый элемент — IP/префикс (IPv4 или IPv6).
-  // Покрыт и обычный «10.66.66.2/32», и WARP-вид «172.16.0.2/32, 2606:4700:.../128».
-  const address = String(p.address || '').trim() || '10.66.66.2/32';
-  const addrParts = address.split(',').map((s) => s.trim()).filter(Boolean);
+  // Address: список через запятую, каждый элемент — IP или IP/префикс (IPv4 или IPv6).
+  // Префикс опционален: WireGuard требует CIDR, поэтому нормализуем —
+  // без префикса дописываем /32 (IPv4) или /128 (IPv6).
+  // Покрыты «10.66.66.2/32», WARP-вид «172.16.0.2/32, 2606:4700:...:a7ce» (v6 без префикса) и т.п.
+  const addressRaw = String(p.address || '').trim() || '10.66.66.2/32';
+  const addrParts = addressRaw.split(',').map((s) => s.trim()).filter(Boolean);
   const badAddrs = [];
+  const normAddrs = [];
   for (const part of addrParts) {
     const m4 = part.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\/(\d{1,2}))?$/);
     if (m4) {
       const prefix = Number(m4[2] !== undefined ? m4[2] : 32);
-      if (!isValidIpv4(m4[1]) || prefix < 8 || prefix > 32) badAddrs.push(part);
+      if (!isValidIpv4(m4[1]) || prefix < 8 || prefix > 32) {
+        badAddrs.push(part);
+      } else {
+        normAddrs.push(m4[2] !== undefined ? part : m4[1] + '/32');
+      }
       continue;
     }
-    const m6 = part.match(/^([0-9a-fA-F:]+)\/(\d{1,3})$/);
-    if (m6 && isValidIpv6(m6[1]) && Number(m6[2]) >= 1 && Number(m6[2]) <= 128) continue;
+    const m6 = part.match(/^([0-9a-fA-F:]+)(?:\/(\d{1,3}))?$/);
+    if (m6 && isValidIpv6(m6[1])) {
+      if (m6[2] !== undefined && (Number(m6[2]) < 1 || Number(m6[2]) > 128)) {
+        badAddrs.push(part);
+      } else {
+        normAddrs.push(m6[2] !== undefined ? part : m6[1] + '/128');
+      }
+      continue;
+    }
     badAddrs.push(part);
   }
+  if (!normAddrs.length && !badAddrs.length) badAddrs.push(addressRaw);
   if (badAddrs.length) {
     errors.push({
       field: 'address',
       message:
-        'Внутренний адрес: неверный формат «' + badAddrs.join(', ') + '». Каждый адрес — IP/префикс (IPv4 или IPv6) через запятую, например 10.66.66.2/32 или 2606:4700::1/128',
+        'Внутренний адрес: неверный формат «' + badAddrs.join(', ') + '». Каждый адрес — IP или IP/префикс (IPv4 или IPv6) через запятую, например 10.66.66.2/32 или 2606:4700::1',
     });
   }
+  const address = normAddrs.join(', ');
 
   // AllowedIPs
   let allowedIps;

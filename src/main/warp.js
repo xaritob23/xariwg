@@ -91,9 +91,15 @@ function apiFailure(http, step) {
   };
 }
 
+/** CIDR-нормализация: WireGuard требует префикс, API Cloudflare может не давать его. */
+function withPrefix(addr) {
+  if (!addr || addr.includes('/')) return addr;
+  return addr.includes(':') ? addr + '/128' : addr + '/32';
+}
+
 /** Чистая функция: сборка готового WARP-конфига (без сети — тестируется в npm test). */
 function buildWarpConf({ privateKey, peerPublicKey, v4, v6, endpoint, allowedIps }) {
-  const address = [v4, v6].filter(Boolean).join(', ') || '10.66.66.2/32';
+  const address = [v4, v6].filter(Boolean).map(withPrefix).join(', ') || '10.66.66.2/32';
   const ep = endpoint || WARP_ENDPOINT;
   const ai = allowedIps || '0.0.0.0/0, ::/0';
   return (
@@ -209,6 +215,7 @@ async function generateWarpConfig() {
     v4,
     v6: v6 || null,
   });
+  const address = [v4, v6].filter(Boolean).map(withPrefix).join(', ');
 
   return {
     ok: true,
@@ -221,7 +228,7 @@ async function generateWarpConfig() {
     endpoint: WARP_ENDPOINT,
     publicKey: peerPub,
     privateKey: kp.privateKey,
-    address: [v4, v6].filter(Boolean).join(', '),
+    address,
     dns: WARP_DNS,
   };
 }
@@ -229,6 +236,7 @@ async function generateWarpConfig() {
 module.exports = {
   generateWarpConfig,
   buildWarpConf,
+  withPrefix,
   WARP_ENDPOINT,
   WARP_DNS,
 };

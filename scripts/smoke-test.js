@@ -192,6 +192,58 @@ ok('генератор принимает WARP-данные (IPv6 DNS + адре
   assert(res.conf.includes('DNS = 1.1.1.1, 2606:4700:4700::1111, 1.0.0.1, 2606:4700:4700::1001'));
 });
 
+ok('генератор: v6 без префикса (ответ Cloudflare) → нормализация /128 — регрессия', () => {
+  const kp = keys.generateKeyPairSync();
+  const res = generator.makeConfig({
+    name: 'WARP Cloudflare',
+    regionId: 'custom',
+    endpoint: '162.159.192.1:500',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    mtu: '1280',
+    keepalive: '25',
+    dns: '1.1.1.1, 2606:4700:4700::1111, 1.0.0.1, 2606:4700:4700::1001',
+    address: '172.16.0.2/32, 2606:4700:110:8919:40f6:4156:a0c3:a7ce',
+  });
+  assert(res.ok, 'ошибки: ' + JSON.stringify(res.errors));
+  assert(res.conf.includes('Address = 172.16.0.2/32, 2606:4700:110:8919:40f6:4156:a0c3:a7ce/128'));
+});
+
+ok('генератор: голый v4 нормализуется до /32, пустой адрес отклоняется', () => {
+  const kp = keys.generateKeyPairSync();
+  const base = {
+    name: 'X',
+    endpoint: '1.2.3.4:51820',
+    publicKey: kp.publicKey,
+    privateKey: kp.privateKey,
+    mtu: '1420',
+    keepalive: '25',
+    dns: '1.1.1.1',
+  };
+  const r1 = generator.makeConfig(Object.assign({}, base, { address: '10.66.66.2' }));
+  assert(r1.ok, JSON.stringify(r1.errors));
+  assert(r1.conf.includes('Address = 10.66.66.2/32'));
+  const r2 = generator.makeConfig(Object.assign({}, base, { address: '   ' }));
+  assert(r2.ok); // дефолт 10.66.66.2/32
+  const r3 = generator.makeConfig(Object.assign({}, base, { address: ' ,' }));
+  assert(!r3.ok);
+  assert(r3.errors.some((e) => e.field === 'address'));
+});
+
+ok('warp: withPrefix и сборка конфига с v6 без префикса', () => {
+  const warp = require('../src/main/warp');
+  assert.strictEqual(warp.withPrefix('2606:4700:110:8919:40f6:4156:a0c3:a7ce'), '2606:4700:110:8919:40f6:4156:a0c3:a7ce/128');
+  assert.strictEqual(warp.withPrefix('172.16.0.2'), '172.16.0.2/32');
+  assert.strictEqual(warp.withPrefix('172.16.0.2/32'), '172.16.0.2/32');
+  const c = warp.buildWarpConf({
+    privateKey: 'k',
+    peerPublicKey: 'p',
+    v4: '172.16.0.2/32',
+    v6: '2606:4700:110:8919:40f6:4156:a0c3:a7ce',
+  });
+  assert(c.includes('Address = 172.16.0.2/32, 2606:4700:110:8919:40f6:4156:a0c3:a7ce/128'));
+});
+
 ok('генератор отклоняет мусор в address/dns', () => {
   const kp = keys.generateKeyPairSync();
   const res = generator.makeConfig({
