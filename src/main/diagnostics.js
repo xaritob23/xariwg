@@ -252,31 +252,41 @@ async function checkEndpointFromConf(conf) {
     }
   }
 
+  // ВАЖНО: WireGuard работает по UDP, а зонд — TCP. Поэтому незакрытый TCP-порт —
+  // лишь ПРЕДУПРЕЖДЕНИЕ, а не блокировка: иначе здоровые UDP-серверы (WARP и др.)
+  // никогда не пройдут предпроверку. Итоговую проверку делает само подключение:
+  // туннель создаётся и XarWG ждёт реальное WG-рукопожатие (см. doConnect в main.js).
+  const caveat =
+    ' WireGuard работает по UDP, поэтому это не приговор — подключение всё равно будет пробоваться; точный результат даст рукопожатие (коды 03/15).';
   const r = await tcpProbe(ip, port, 6000);
   if (r.ok) {
-    return { ok: true, blocking: true, details: 'Сервер ' + host + ' (' + ip + ':' + port + ') отвечает — ' + r.ms + ' ms' };
+    return {
+      ok: true,
+      blocking: true,
+      details: 'Сервер ' + host + ' (' + ip + ':' + port + ') отвечает по TCP — ' + r.ms + ' ms (WireGuard ходит по UDP, итог проверит рукопожатие)',
+    };
   }
   if (r.reason === 'timeout') {
     return {
       ok: false,
-      blocking: true,
+      blocking: false,
       code: '03',
-      details: 'Таймаут: порт ' + ip + ':' + port + ' не ответил за 6 секунд. WireGuard использует UDP — закрытый TCP-порт не всегда критичен, но обычно означает, что сервер выключен, порт неверный или трафик блокируется',
+      details: 'TCP-порт ' + ip + ':' + port + ' не ответил за 6 секунд (таймаут).' + caveat,
     };
   }
   if (r.reason === 'refused') {
     return {
       ok: false,
-      blocking: true,
+      blocking: false,
       code: '08',
-      details: 'Порт ' + ip + ':' + port + ' закрыт (connection refused). Сервер работает, но WireGuard на этом порту не запущен',
+      details: 'TCP-порт ' + ip + ':' + port + ' закрыт (connection refused). Хост работает, но TCP не слушает.' + caveat,
     };
   }
   return {
     ok: false,
-    blocking: true,
+    blocking: false,
     code: '14',
-    details: 'Сетевой адаптер недоступен или маршрут до ' + ip + ' отсутствует (' + (r.code || r.reason) + ')',
+    details: 'Маршрут до ' + ip + ' недоступен (' + (r.code || r.reason) + ').' + caveat,
   };
 }
 

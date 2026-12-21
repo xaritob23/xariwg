@@ -33,5 +33,13 @@ contextBridge.exposeInMainWorld('xar', {
     }
     return ipcRenderer.invoke(channel, payload);
   },
+  /** Подписка на прогресс долгих операций (например, ожидание WG-рукопожатия).
+   *  Возвращает функцию отписки. */
+  onProgress(cb) {
+    if (typeof cb !== 'function') return () => {};
+    const listener = (_e, data) => cb(data);
+    ipcRenderer.on('app:progress', listener);
+    return () => ipcRenderer.removeListener('app:progress', listener);
+  },
   platform: process.platform,
 });

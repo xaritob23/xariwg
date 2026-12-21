@@ -153,5 +153,6 @@ module.exports = {
   installTunnel,
   uninstallTunnel,
   tunnelStatus,
+  waitForHandshake,
   classifyInstallError,
 };
